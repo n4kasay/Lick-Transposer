@@ -262,7 +262,9 @@ function model(view){
   ev.forEach(e=>{
     const m=Math.floor(e.t0/TPM);
     if(e.r||e.b>12){cur=null;return}
-    if(cur&&cur.m===m&&cur.tr===(e.tr||0)&&(e.tr?e._tg===cur.n[0]._tg:cur.n.length<4))cur.n.push(e);
+    // 通常の連桁は小節中央（第2拍と第3拍の境界）をまたがない。連符のまとまりは維持。
+    const sameHalf=cur&&Math.floor((cur.n[0].t0%TPM)/(TPM/2))===Math.floor((e.t0%TPM)/(TPM/2));
+    if(cur&&cur.m===m&&cur.tr===(e.tr||0)&&(e.tr?e._tg===cur.n[0]._tg:cur.n.length<4&&sameHalf))cur.n.push(e);
     else if(e.tr||e.t0%24===0){cur={m,tr:e.tr||0,n:[e]};groups.push(cur)}
     else cur=null;
   });
