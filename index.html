@@ -3,8 +3,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="リック移調"><meta name="theme-color" content="#1f6f5c">
 <title>リック移調練習（ヘ音記号）</title>
-  <link rel="icon" type="image/png" href="./icon.png">
-  <link rel="apple-touch-icon" href="./icon.png">
+<link rel="icon" type="image/png" href="./icon.png">
+<link rel="apple-touch-icon" href="./icon.png">
 <style>
 :root{--bg:#fbfaf7;--card:#fff;--ink:#1e1d1a;--mut:#77736a;--line:#dcd8cd;--acc:#1f6f5c;--accbg:#e0f0ea;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17171a;--card:#202024;--ink:#ecebe6;--mut:#9a978e;--line:#3a3a40;--acc:#5fc4a6;--accbg:#1f3a33;color-scheme:dark}}
@@ -117,6 +117,9 @@ const pname=(dn,al)=>NAMES[dn%7]+(al>0?'♯':al<0?'♭':'')+Math.floor(dn/7);
 const msg=t=>{$('#msg').textContent=t||''};
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+// 五線より上の音符の下向き符幹は、少なくとも第3線（中央線）に届かせる。
+const STAFF_TOP=BOT-40,STAFF_MID=BOT-20;
+const stemEnd=(y,up,length)=>up?y-length:(y<STAFF_TOP?Math.max(y+length,STAFF_MID):y+length);
 
 function keyInfo(pc){
   const c=KSN[pc],n=Math.abs(c),dns=c>0?SHARPD:FLATD,map={},pos=[];
@@ -232,7 +235,7 @@ function noteSvg(e,x){
   h+=e.gh?`<path d="M${x-5} ${y-5}L${x+5} ${y+5}M${x-5} ${y+5}L${x+5} ${y-5}" stroke="currentColor" stroke-width="2.2" fill="none"/>`:`<ellipse cx="${x}" cy="${y}" rx="6" ry="4.5" transform="rotate(-20 ${x} ${y})" fill="${e.b>=48?'none':'currentColor'}" stroke="currentColor" stroke-width="1.6"/>`;
   const bm=e._bm;let tx=x,ty=y-12;
   if(bm||e.b<96){
-    const up=bm?bm.up:e.dn<22,sx=up?x+5.5:x-5.5,ey=bm?bm.ey:(up?y-32:y+32);
+    const up=bm?bm.up:e.dn<22,sx=up?x+5.5:x-5.5,ey=bm?bm.ey:stemEnd(y,up,32);
     h+=`<line class="stem" x1="${sx}" x2="${sx}" y1="${y}" y2="${ey}"/>`;
     lo=Math.min(lo,ey-4);hi=Math.max(hi,ey+4);
     if(!bm){
@@ -260,7 +263,7 @@ function drawTup(grp,N){
   if(grp.length===1||beamed){
     let y,x=mid;
     if(beamed){y=bg._yb(mid)+(up?-8:17);x=mid+bg._off}
-    else if(nt.length){const hy=BOT-(nt[0].dn-18)*5;y=up?hy-38:hy+46}
+    else if(nt.length){const hy=BOT-(nt[0].dn-18)*5,ey=stemEnd(hy,up,32);y=up?ey-6:ey+14}
     else y=BOT-44;
     ext(y,up||!beamed&&y<BOT);
     return `<text x="${x}" y="${y}" ${TUPF}>${N}</text>`;
@@ -296,10 +299,13 @@ function sysSvg(svg,M,m0,cnt,o){
   let beams='';
   M.groups.filter(g=>g.m>=m0&&g.m<m0+cnt).forEach(g=>{
     const P=g.n.map(e=>({e,x:pxe(e),y:BOT-(e.dn-18)*5}));
-    const up=g.n.reduce((s,e)=>s+e.dn,0)/g.n.length<22,off=up?5.5:-5.5,f=P[0],l=P[P.length-1];
-    const k=l.x>f.x?clamp((l.y-f.y)*.4,-10,10)/(l.x-f.x):0;
+    // 五線より上の音を含む連桁は下向きに統一し、中央線まで届かせる。
+    const up=!P.some(p=>p.y<STAFF_TOP)&&g.n.reduce((s,e)=>s+e.dn,0)/g.n.length<22,off=up?5.5:-5.5,f=P[0],l=P[P.length-1];
+    // 最初と最後の音の高低差を連桁に反映し、急すぎる傾斜を抑える。
+    const dx=l.x-f.x,maxRise=Math.min(12,dx*.30);
+    const k=dx>0?clamp((l.y-f.y)*.65,-maxRise,maxRise)/dx:0;
     let b0=up?1e9:-1e9;
-    P.forEach(p=>{const v=p.y+(up?-30:30)-k*(p.x-f.x);b0=up?Math.min(b0,v):Math.max(b0,v)});
+    P.forEach(p=>{const v=stemEnd(p.y,up,30)-k*(p.x-f.x);b0=up?Math.min(b0,v):Math.max(b0,v)});
     const yb=x=>b0+k*(x-f.x);
     P.forEach(p=>{p.e._bm={up,ey:yb(p.x)};p.e._bg=g});g._yb=yb;g._off=off;g._up=up;
     const ln=(x1,x2,d)=>`<line x1="${x1+off}" x2="${x2+off}" y1="${yb(x1)+d}" y2="${yb(x2)+d}" stroke="currentColor" stroke-width="4.6"/>`;
@@ -339,7 +345,11 @@ function sysSvg(svg,M,m0,cnt,o){
   });
   h+=beams;h+=tupletSvg(evs);
   let top,bot=114;
-  if(o.entry){top=EY0;bot=EY0+EH}
+  if(o.entry){
+    top=EY0;bot=EY0+EH;
+    // 広い音域の連桁で符幹が長くなっても、入力譜からはみ出さないようにする。
+    evs.forEach(e=>{if(e._lo!==undefined){top=Math.min(top,e._lo-4);bot=Math.max(bot,e._hi+4)}});
+  }
   else{
     let lo=BOT-42;
     evs.forEach(e=>{if(e._lo!==undefined){lo=Math.min(lo,e._lo);bot=Math.max(bot,e._hi+4)}});
@@ -436,7 +446,7 @@ function add(n){
 const mk=r=>({b:st.base,dot:st.dot,tr:st.trip,r,dn:0,al:0,gh:!r&&st.gh});
 const entryDn=ev=>{
   const r=se.getBoundingClientRect(),off=ev.pointerType==='mouse'?0:34;
-  const y=EY0+((ev.clientY-off)-r.top)*EH/r.height;
+  const vb=se.viewBox.baseVal,y=vb.y+((ev.clientY-off)-r.top)*vb.height/r.height;
   return clamp(Math.round(18+(BOT-y)/5),8,35);
 };
 const outside=(ev,r)=>ev.clientX<r.left-60||ev.clientX>r.right+60||ev.clientY<r.top-60||ev.clientY>r.bottom+90;
@@ -512,7 +522,7 @@ se.addEventListener('pointerdown',ev=>{
     selectI(e.i,false);
     ev.preventDefault();se.setPointerCapture(ev.pointerId);
     const n=st.notes[e.i];
-    edrag={i:e.i,dn0:n.r?22:n.dn,y0:ev.clientY,mv:false,orig:JSON.parse(JSON.stringify(n))};
+    edrag={i:e.i,dn0:n.r?22:n.dn,y0:ev.clientY,scale:se.viewBox.baseVal.height/se.getBoundingClientRect().height,mv:false,orig:JSON.parse(JSON.stringify(n))};
     return;
   }
   if(total0()>=MAXT){msg('上限（64小節）です。');return}
@@ -526,7 +536,7 @@ se.addEventListener('pointermove',ev=>{
     const dy=ev.clientY-edrag.y0;
     if(!edrag.mv&&Math.abs(dy)<6)return;
     edrag.mv=true;
-    const r=se.getBoundingClientRect(),dn=clamp(edrag.dn0+Math.round(-dy*EH/r.height/5),8,35);
+    const dn=clamp(edrag.dn0+Math.round(-dy*edrag.scale/5),8,35);
     const n=st.notes[edrag.i];n.r=false;n.dn=dn;n.al=autoAl(dn);edrag.dn=dn;draw();return;
   }
   if(drag){drag.dn=entryDn(ev);draw(true)}
