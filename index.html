@@ -46,7 +46,17 @@ input,select,textarea{font:inherit;padding:7px 9px;border-radius:8px;border:1px 
 #keys button{padding:9px 0;font-size:13px;white-space:nowrap}
 .nav{justify-content:center}
 .lick{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
-.lick span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lick span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.folder{border:1px solid var(--line);border-radius:9px;margin:7px 0;overflow:hidden}
+.folder summary{cursor:pointer;padding:10px 11px;font-weight:600;user-select:none}
+.folder[open] summary{background:var(--bg);border-bottom:1px solid var(--line)}
+.folderbody{padding:4px 8px 7px}
+.foldertools{margin:6px 0 0;justify-content:flex-end}
+.foldertools button,.lick button{font-size:12px;padding:6px 8px}
+.foldermove{margin:0 0 6px;justify-content:flex-end}
+.foldermove select{min-width:0;max-width:100%}
+#savefolder{flex:1;min-width:100px;max-width:100%}
+.tie{fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;pointer-events:none}
 .hint{font-size:12px;color:var(--mut)}
 textarea{width:100%;height:80px;font-size:12px}
 </style></head><body><main>
@@ -55,14 +65,14 @@ textarea{width:100%;height:80px;font-size:12px}
 <div class="card">
   <h2>① 入力・編集（元のキーの譜面）</h2>
   <div class="row" id="modes"><button data-md="in" class="on">入力</button><button data-md="ed">編集</button>
-    <span class="sep"></span><label>元のキー <select id="orig"></select></label></div>
+    <span class="sep"></span><label>元のキー <select id="orig"></select></label><button id="newDraft">＋ 新規作成</button></div>
   <div class="row" id="durs">
     <button data-b="96">全</button><button data-b="48">2分</button><button data-b="24" class="on">4分</button><button data-b="12">8分</button><button data-b="6">16分</button>
     <span class="sep"></span><button id="dot">付点</button><button data-tp="3">3連</button><button data-tp="5">5連</button><button data-tp="6">6連</button><button id="gh">飲み音 ×</button>
   </div>
   <div class="row" id="alts"><button data-al="a" class="on">調号どおり</button><button data-al="0">♮</button><button data-al="1">♯</button><button data-al="-1">♭</button></div>
-  <div class="row" id="inrow"><button id="rest">休符を追加</button><button id="undo">1つ戻す</button><button class="rd">↷ やり直し</button><button id="clr">全消去</button></div>
-  <div class="row" id="editrow" hidden><button class="ud">↶ 取り消し</button><button class="rd">↷ やり直し</button><span style="flex-basis:100%;height:0"></span><button id="epv">◁前の音</button><button id="enx">次の音▷</button><button id="eup">▲</button><button id="edn">▼</button><button id="esr">休符にする</button><button id="edl">削除（詰める）</button></div>
+  <div class="row" id="inrow"><button id="rest">休符を追加</button><button id="tieLast">タイ（直前2音）</button><button id="undo">1つ戻す</button><button class="rd">↷ やり直し</button><button id="clr">全消去</button></div>
+  <div class="row" id="editrow" hidden><button class="ud">↶ 取り消し</button><button class="rd">↷ やり直し</button><span style="flex-basis:100%;height:0"></span><button id="epv">◁前の音</button><button id="enx">次の音▷</button><button id="eup">▲</button><button id="edn">▼</button><button id="esr">休符にする</button><button id="tieNext">タイ→次の音</button><button id="edl">削除（詰める）</button></div>
   <div class="row nav"><button id="pv">◀</button><b id="mlab"></b><button id="nx">▶</button></div>
   <div class="score ent"><svg id="ce"></svg><svg id="se"></svg></div>
   <div class="row" id="chrow"><span class="hint" id="chlab"></span>
@@ -93,6 +103,9 @@ textarea{width:100%;height:80px;font-size:12px}
   <h2>③ 保存</h2>
   <div class="row"><input id="name" placeholder="リック名（例：II-V 下降）" style="flex:1;min-width:160px">
     <button id="save" class="pri">保存</button><button id="savenew">新規保存</button></div>
+  <div class="row"><label for="savefolder">保存先</label><select id="savefolder" aria-label="保存先フォルダ"><option value="">未分類</option></select><button id="newFolder">＋ フォルダ</button></div>
+  <div class="row" id="folderForm" hidden><input id="folderName" placeholder="フォルダ名" maxlength="80" style="flex:1;min-width:100px"><button id="folderOK">作成</button><button id="folderCancel">取消</button></div>
+  <div id="saveMsg" class="hint" style="color:var(--acc)" aria-live="polite"></div>
   <div id="list"></div>
   <div class="row" style="margin-top:8px"><button id="fexp">ファイルにバックアップ</button><button id="fimp">ファイルから復元</button><input type="file" id="ffile" accept=".json,application/json" hidden></div>
   <div class="hint" id="bkst"></div>
@@ -120,6 +133,16 @@ let posVisible=true,posEditing=false,posSelection=null,lastMV=null;
 const se=$('#se'),ce=$('#ce'),ov=[];
 
 const midiOf=n=>12*(Math.floor(n.dn/7)+1)+STEP[n.dn%7]+n.al;
+// タイは隣り合う同音のみ。tie=true は次の音への接続を表す。
+const canTie=(a,b)=>!!(a&&b&&!a.r&&!b.r&&Number.isFinite(midiOf(a))&&midiOf(a)===midiOf(b));
+const tied=(a,b)=>!!(a?.tie&&canTie(a,b));
+function pruneTies(notes){notes.forEach((n,i)=>{if(n.tie&&!canTie(n,notes[i+1]))delete n.tie})}
+function tieRange(notes,i){
+  let a=i,b=i;
+  while(a>0&&tied(notes[a-1],notes[a]))a--;
+  while(b+1<notes.length&&tied(notes[b],notes[b+1]))b++;
+  return [a,b];
+}
 // 指定された実音とポジション。チューニングB♭=B♭3 (MIDI 58)。
 // 候補の順序はユーザー指定の優先順位。未指定の音は自動表示しない。
 const POSITIONS={
@@ -135,12 +158,16 @@ const manualPos=(n,m)=>{
 };
 function assignPositions(ev){
   const notes=[];
-  for(const e of ev){
-    if(e.r)continue;
-    const m=midiOf(e),manual=manualPos(e,m),options=manual!==null?[manual]:(POSITIONS[m]||[]);
-    e._pos=null;e._posManual=manual!==null;
-    // 休符・未指定音は飛ばし、前後で実際に表示する番号を参照する。
-    if(options.length)notes.push({e,options,minPrevDistance:m===65?3:0});
+  for(let i=0;i<ev.length;i++){
+    const e=ev[i];if(e.r)continue;
+    let j=i;while(j+1<ev.length&&tied(ev[j],ev[j+1]))j++;
+    const es=ev.slice(i,j+1),m=midiOf(e);
+    // タイでつながれた音は1つの持続音として同じポジションにする。
+    const manual=es.map(n=>manualPos(n,m)).find(v=>v!==null)??null;
+    const options=manual!==null?[manual]:(POSITIONS[m]||[]);
+    es.forEach(n=>{n._pos=null;n._posManual=manual!==null});
+    if(options.length)notes.push({es,options,minPrevDistance:m===65?3:0});
+    i=j;
   }
   if(!notes.length)return;
   const count=notes.length,key=(prev,p)=>(prev??0)*8+p;
@@ -174,9 +201,9 @@ function assignPositions(ev){
     if(choice&&choice.cost<bestCost){p=v;bestCost=choice.cost}
   }
   // 異常な入力でも、条件を満たさない替えポジションは振らない。
-  if(p===undefined){notes.forEach(n=>n.e._pos=n.options[0]);return}
+  if(p===undefined){notes.forEach(n=>n.es.forEach(e=>e._pos=n.options[0]));return}
   for(let i=0;i<count;i++){
-    notes[i].e._pos=p;
+    notes[i].es.forEach(e=>e._pos=p);
     const {next}=links[i].get(key(prev,p));prev=p;p=next;
   }
 }
@@ -233,9 +260,12 @@ function model(view){
   src.forEach((n,i)=>{ev.push({...n,t0:t,i});t=rnd(t+len(n))});
   assignPositions(ev);
   let cm=-1,stt={};
-  ev.forEach(e=>{
+  ev.forEach((e,i)=>{
     const m=Math.floor(e.t0/TPM);if(m!==cm){cm=m;stt={}}
     if(e.r){e.acc=null;return}
+    const prev=ev[i-1];
+    // 同じ表記のタイ後半には臨時記号を重ねて表示しない。
+    if(tied(prev,e)&&prev.dn===e.dn&&prev.al===e.al){e.acc=null;return}
     const cur=(e.dn in stt)?stt[e.dn]:(K.map[e.dn%7]||0);
     if(e.al===cur)e.acc=null;else{e.acc=e.al;stt[e.dn]=e.al}
   });
@@ -290,8 +320,10 @@ function model(view){
     const xp=p?p.ox:GAP+8,tp=p?p.t0:m*TPM,xn=n?n.ox:mw[m]-GAP,tn=n?n.t0:(m+1)*TPM;
     return xp+(xn-xp)*(t-tp)/(tn-tp);
   };
-  const gi=items.find(e=>e.g);
-  return {ev,total:t,groups:groups.filter(g=>g.n.length>1),mw,NM,K,offAt,gox:gi?gi.ox:0,ghostAcc};
+  const gi=items.find(e=>e.g),activeGroups=groups.filter(g=>g.n.length>1);
+  ev.forEach(e=>{e._stemUp=!e.r&&e.dn<22});
+  activeGroups.forEach(g=>{const up=beamUp(g.n);g.n.forEach(e=>e._stemUp=up)});
+  return {ev,total:t,groups:activeGroups,mw,NM,K,offAt,gox:gi?gi.ox:0,ghostAcc};
 }
 const rowEnd=(M,m0,c)=>{let a=X0+M.K.w;for(let i=0;i<c;i++)a+=M.mw[m0+i];return a};
 
@@ -361,6 +393,24 @@ function tupletSvg(evs){
   });
   return h;
 }
+const beamUp=notes=>!notes.some(e=>BOT-(e.dn-18)*5<STAFF_TOP)&&notes.reduce((s,e)=>s+e.dn,0)/notes.length<22;
+function tieSvg(M,inR,pxe,left,right){
+  let h='';
+  for(let i=0;i+1<M.ev.length;i++){
+    const a=M.ev[i],b=M.ev[i+1];if(!tied(a,b))continue;
+    const av=inR(a.t0),bv=inR(b.t0);if(!av&&!bv)continue;
+    const sign=a._stemUp?1:-1,ay=BOT-(a.dn-18)*5,by=BOT-(b.dn-18)*5;
+    const x1=av?pxe(a)+6:left,x2=bv?pxe(b)-6:right;
+    if(x2<=x1)continue;
+    const y1=(av?ay:by)+sign*(av?5:9),y2=(bv?by:ay)+sign*(bv?5:9);
+    const bend=Math.min(8,Math.max(4,(x2-x1)*.22)),dx=(x2-x1)/3;
+    const c1=y1+sign*bend,c2=y2+sign*bend;
+    h+=`<path class="tie" d="M${x1} ${y1} C${x1+dx} ${c1} ${x2-dx} ${c2} ${x2} ${y2}"/>`;
+    const lo=Math.min(y1,y2,c1,c2)-2,hi=Math.max(y1,y2,c1,c2)+2;
+    for(const e of (av&&bv?[a,b]:av?[a]:[b])){e._lo=Math.min(e._lo,lo);e._hi=Math.max(e._hi,hi)}
+  }
+  return h;
+}
 function sysSvg(svg,M,m0,cnt,o){
   const K=M.K,mw=M.mw,xs=[];let a=X0+K.w;
   for(let i=0;i<cnt;i++){xs.push(a);a+=mw[m0+i]}
@@ -380,7 +430,7 @@ function sysSvg(svg,M,m0,cnt,o){
   M.groups.filter(g=>g.m>=m0&&g.m<m0+cnt).forEach(g=>{
     const P=g.n.map(e=>({e,x:pxe(e),y:BOT-(e.dn-18)*5}));
     // 五線より上の音を含む連桁は下向きに統一し、中央線まで届かせる。
-    const up=!P.some(p=>p.y<STAFF_TOP)&&g.n.reduce((s,e)=>s+e.dn,0)/g.n.length<22,off=up?5.5:-5.5,f=P[0],l=P[P.length-1];
+    const up=beamUp(g.n),off=up?5.5:-5.5,f=P[0],l=P[P.length-1];
     // 最初と最後の音の高低差を連桁に反映し、急すぎる傾斜を抑える。
     const dx=l.x-f.x,maxRise=Math.min(12,dx*.30);
     const k=dx>0?clamp((l.y-f.y)*.65,-maxRise,maxRise)/dx:0;
@@ -423,7 +473,7 @@ function sysSvg(svg,M,m0,cnt,o){
     }
     h+=s;
   });
-  h+=beams;h+=tupletSvg(evs);
+  h+=beams;h+=tupletSvg(evs);h+=tieSvg(M,inR,pxe,xs[0]+2,end-3);
   if(posVisible){
     // 音符のすぐ上に重ね描き。五線や加線があっても上へ逃がさない。
     evs.forEach(e=>{
@@ -536,14 +586,17 @@ $('#ovw').addEventListener('keydown',e=>{
 });
 $('#poschoices').onclick=e=>{
   const b=e.target.closest('[data-pos]'),selected=selectedPosition();if(!b||!selected)return;
-  const n=st.notes[selected.i],m=midiOf(selected);
-  if(b.dataset.pos==='auto'){
-    if(n.pos&&typeof n.pos==='object'){delete n.pos[m];if(!Object.keys(n.pos).length)delete n.pos}
-  }else{
-    const p=+b.dataset.pos;
-    if(!Number.isInteger(p)||p<1||p>7)return;
-    if(!n.pos||typeof n.pos!=='object'||Array.isArray(n.pos))n.pos={};
-    n.pos[m]=p;
+  const m=midiOf(selected),[a,z]=tieRange(st.notes,selected.i);
+  const p=b.dataset.pos==='auto'?null:+b.dataset.pos;
+  if(p!==null&&(!Number.isInteger(p)||p<1||p>7))return;
+  for(let i=a;i<=z;i++){
+    const n=st.notes[i];
+    if(p===null){
+      if(n.pos&&typeof n.pos==='object'){delete n.pos[m];if(!Object.keys(n.pos).length)delete n.pos}
+    }else{
+      if(!n.pos||typeof n.pos!=='object'||Array.isArray(n.pos))n.pos={};
+      n.pos[m]=p;
+    }
   }
   refresh();
 };
@@ -566,7 +619,7 @@ function redoH(){
   hist.push(cur);restoreH(redo.pop());msg('やり直しました。');refresh();
 }
 function refresh(){
-  trackH();
+  pruneTies(st.notes);trackH();
   document.querySelectorAll('.ud').forEach(b=>b.disabled=!hist.length);
   document.querySelectorAll('.rd').forEach(b=>b.disabled=!redo.length);
   draw();
@@ -578,6 +631,10 @@ function refresh(){
   document.querySelectorAll('#modes [data-md]').forEach(b=>b.classList.toggle('on',b.dataset.md===st.mode));
   $('#dot').classList.toggle('on',st.dot);document.querySelectorAll('[data-tp]').forEach(b=>b.classList.toggle('on',+b.dataset.tp===st.trip));$('#gh').classList.toggle('on',st.gh);
   $('#durs').hidden=!st.mode;$('#alts').hidden=!st.mode;$('#editrow').hidden=!ed;$('#inrow').hidden=st.mode!=='in';
+  for(const [id,i] of [['#tieLast',st.notes.length-2],['#tieNext',st.sel]]){
+    const b=$(id),a=i==null?null:st.notes[i],n=i==null?null:st.notes[i+1],on=tied(a,n);
+    b.disabled=!canTie(a,n);b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));
+  }
   se.style.touchAction=st.mode?'none':'auto';se.style.cursor=st.mode?'crosshair':'default';
   $('#hint').textContent=!st.mode?'「入力」「編集」ボタンで譜面の入力・修正を始められます。もう一度押すと完了状態に戻ります。':ed
     ?'直したい音をタップして選択。押したまま上下にスライドすると音程が変わります（指の動いた分だけ移動）。音価・付点・3連・♯♭ボタンや▲▼でも変更できます。音価を短くすると余りが休符になり、長くすると後ろの休符が詰まります。'
@@ -727,6 +784,13 @@ document.querySelectorAll('[data-tp]').forEach(b=>b.onclick=()=>{
 $('#gh').onclick=()=>{st.gh=!st.gh;
   if(st.mode==='ed'&&st.sel!=null){if(!applyEdit(n=>{if(!n.r)n.gh=st.gh}))selectI(st.sel,false)}else refresh()};
 $('#rest').onclick=()=>add(mk(true));
+function toggleTie(i){
+  if(i==null||!canTie(st.notes[i],st.notes[i+1])){msg('タイは隣り合う同じ高さの音に付けられます。');return}
+  const n=st.notes[i];if(n.tie)delete n.tie;else n.tie=true;
+  msg('');refresh();
+}
+$('#tieLast').onclick=()=>toggleTie(st.notes.length-2);
+$('#tieNext').onclick=()=>toggleTie(st.sel);
 $('#undo').onclick=()=>{st.notes.pop();st.sel=null;goCursor();msg('');refresh()};
 $('#clr').onclick=()=>{st.notes=[];st.chords={};st.feel={};st.cb=null;st.sel=null;st.id=null;st.vm=0;msg('');refresh()};
 $('#pv').onclick=()=>{st.vm=Math.max(0,st.vm-1);draw(true)};
@@ -735,7 +799,7 @@ const step=d=>applyEdit(n=>{if(n.r){n.r=false;n.dn=22}else n.dn=clamp(n.dn+d,8,3
 $('#eup').onclick=()=>step(1);$('#edn').onclick=()=>step(-1);
 $('#esr').onclick=()=>applyEdit(n=>{n.r=true;n.dn=0;n.al=0});
 $('#edl').onclick=()=>{
-  if(applyEdit((n,c)=>{c.splice(st.sel,1)},'削除すると小節をまたぐ音が出ます。代わりに「休符にする」を使ってください。')){
+  if(applyEdit((n,c)=>{if(st.sel>0)delete c[st.sel-1].tie;c.splice(st.sel,1)},'削除すると小節をまたぐ音が出ます。代わりに「休符にする」を使ってください。')){
     st.sel=st.notes.length?Math.min(st.sel,st.notes.length-1):null;
     if(st.sel!=null)selectI(st.sel,false);else refresh()}};
 const moveSel=d=>{if(!st.notes.length)return;selectI(clamp(st.sel==null?(d>0?0:st.notes.length-1):st.sel+d,0,st.notes.length-1),true)};
@@ -798,6 +862,18 @@ function piano(f,t,d,gh){
     o.connect(g);g.connect(rel);o.start(t);o.stop(end+.8);
   });
 }
+function playbackPlan(notes,feelAt){
+  const W=(x,sw)=>{const b=Math.floor(x/24)*24,p=x-b;return b+(!sw?p:p<=12?p*16/12:16+(p-12)*8/12)};
+  let t=0,endT=0,last=null;const attacks=[];
+  notes.forEach((n,i)=>{
+    const L=len(n),sw=!n.tr&&feelAt(t)==='swing',s=W(t,sw),e=W(t+L,sw);
+    if(n.r)last=null;
+    else if(last&&tied(notes[i-1],n))last.end=Math.max(last.end,e);
+    else {last={n,start:s,end:e};attacks.push(last)}
+    endT=Math.max(endT,e);t+=L;
+  });
+  return {attacks,endT};
+}
 $('#play').onclick=()=>{
   try{
     try{const a=new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAAAA');a.play().catch(()=>{})}catch(e){}
@@ -810,79 +886,154 @@ $('#play').onclick=()=>{
     const cp=ac.createDynamicsCompressor();master.connect(lp);lp.connect(cp);cp.connect(ac.destination);
     const fk=Object.keys(st.feel).map(Number).sort((a,b)=>a-b),def=$('#feel').value;
     const feelAt=x=>{let f=def;fk.forEach(k=>{if(k<=x)f=st.feel[k]});return f};
-    const W=(x,sw)=>{const b=Math.floor(x/24)*24,p=x-b;return b+(!sw?p:p<=12?p*16/12:16+(p-12)*8/12)};
-    let t=0,endT=0;
-    shown().forEach(n=>{
-      const L=len(n),sw=!n.tr&&feelAt(t)==='swing',s=W(t,sw),e2=W(t+L,sw);
-      if(!n.r)piano(440*Math.pow(2,(midiOf(n)-69)/12),base+s*spt,(e2-s)*spt,n.gh);
-      endT=Math.max(endT,e2);t+=L;
-    });
+    const {attacks,endT}=playbackPlan(shown(),feelAt);
+    attacks.forEach(({n,start,end})=>piano(440*Math.pow(2,(midiOf(n)-69)/12),base+start*spt,(end-start)*spt,n.gh));
     playing=true;$('#play').textContent='■ 停止';
     playTimer=setTimeout(stopPlay,(endT*spt+1.2)*1000);
   }catch(e){msg('再生できませんでした。')}
 };
 
 /* 保存 */
-const LSM='lickTranspose.meta';let meta={};
-function loadMeta(){try{meta=JSON.parse(localStorage.getItem(LSM)||'{}')}catch(e){meta={}}}
-function saveMeta(){try{localStorage.setItem(LSM,JSON.stringify(meta))}catch(e){}}
-function normLib(){lib.forEach(r=>(r.notes||[]).forEach(n=>{if(n.tr===true)n.tr=3}))}
-function loadLib(){try{lib=JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){lib=[]}normLib()}
+const LSM='lickTranspose.meta';let meta={},folders=[];
+const openFolders=new Set();
+const saveStatus=t=>{$('#saveMsg').textContent=t||''};
+const cleanFolder=v=>typeof v==='string'&&v.trim()!=='未分類'?v.trim().slice(0,80):'';
+const folderOf=r=>cleanFolder(r?.folder);
+function normalizeFolders(){folders=[...new Set([...folders,...lib.map(folderOf)].map(cleanFolder).filter(Boolean))]}
+function loadMeta(){try{meta=JSON.parse(localStorage.getItem(LSM)||'{}')||{}}catch(e){meta={}}folders=Array.isArray(meta.folders)?meta.folders:[]}
+function saveMeta(){try{meta.folders=folders.slice();localStorage.setItem(LSM,JSON.stringify(meta))}catch(e){}}
+function normLib(){lib.forEach(r=>{(r.notes||[]).forEach(n=>{if(n.tr===true)n.tr=3});pruneTies(r.notes||[])});normalizeFolders()}
+function loadLib(){try{lib=JSON.parse(localStorage.getItem(LS)||'[]');if(!Array.isArray(lib))lib=[]}catch(e){lib=[]}normLib()}
 function saveLib(){try{const prev=localStorage.getItem(LS);if(prev)localStorage.setItem(LS+'.bak',prev);localStorage.setItem(LS,JSON.stringify(lib));meta.saved=Date.now();saveMeta();return true}
-  catch(e){msg('保存できませんでした（ブラウザの保存設定を確認してください）。');return false}}
+  catch(e){saveStatus('保存できませんでした（ブラウザの保存設定を確認してください）。');return false}}
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function draftDirty(){
+  const r=lib.find(x=>x.id===st.id),name=$('#name').value.trim(),folder=$('#savefolder').value;
+  if(!r)return !!(st.notes.length||Object.keys(st.chords).length||Object.keys(st.feel).length||name);
+  return !same(st.notes,r.notes)||!same(st.chords,r.chords||{})||!same(st.feel,r.feel||{})||
+    st.orig!==r.orig||name!==r.name||folder!==folderOf(r)||(+$('#tempo').value||100)!==(r.tempo||100)||$('#feel').value!==(r.fdef||'swing');
+}
+$('#newDraft').onclick=()=>{
+  if(draftDirty()&&!confirm('現在の編集内容は保存されていません。新規作成してよいですか？'))return;
+  if(playing)stopPlay();
+  st={notes:[],chords:{},feel:{},gh:false,orig:0,shift:0,base:24,dot:false,trip:0,alt:null,id:null,vm:0,mode:'in',sel:null,cb:null};
+  drag=null;edrag=null;posEditing=false;posSelection=null;hist=[];redo=[];cur=snap();
+  saveStatus('');$('#name').value='';$('#savefolder').value='';$('#orig').value='0';$('#tempo').value='100';$('#feel').value='swing';$('#chin').value='';
+  msg('新しいリックを作成できます。');refresh();
+};
 function save(asNew){
-  if(!st.notes.length){msg('保存する音がありません。');return}
-  const name=$('#name').value.trim()||`リック ${lib.length+1}`;
-  const rec={id:(!asNew&&st.id)||'l'+Date.now(),name,orig:st.orig,
+  if(!st.notes.length){saveStatus('保存する音がありません。');return}
+  const name=$('#name').value.trim()||`リック ${lib.length+1}`,folder=cleanFolder($('#savefolder').value);
+  const rec={id:(!asNew&&st.id)||'l'+Date.now(),name,orig:st.orig,folder,
     notes:JSON.parse(JSON.stringify(st.notes)),chords:{...st.chords},feel:{...st.feel},tempo:+$('#tempo').value||100,fdef:$('#feel').value};
   const i=lib.findIndex(x=>x.id===rec.id);
   if(i>=0)lib[i]=rec;else lib.unshift(rec);
-  st.id=rec.id;if(saveLib())msg(`「${name}」を保存しました。`);refresh();
+  st.id=rec.id;$('#name').value=name;openFolders.add(folder);normalizeFolders();
+  if(saveLib())saveStatus(`「${name}」を保存しました。`);refresh();
 }
 $('#save').onclick=()=>save(false);$('#savenew').onclick=()=>save(true);
-function renderList(){
-  $('#list').innerHTML=lib.length?'':'<div class="hint">保存したリックはここに並びます。</div>';
-  const bs=$('#bkst');
-  if(bs)bs.textContent=!lib.length?'':(meta.backup?(meta.saved>meta.backup?'⚠ 最後のバックアップ以降に保存した変更があります。':'バックアップ済み（最新）'):'⚠ まだバックアップしていません。「ファイルにバックアップ」を押しておくと安心です。');
-  lib.forEach(r=>{
-    const d=document.createElement('div');d.className='lick';
-    d.innerHTML=`<span></span><button>開く</button><button>削除</button>`;
-    d.firstChild.textContent=`${r.id===st.id?'● ':''}${r.name}（${KEYS[r.orig]}・♩${r.tempo||100}）`;
-    const [open,del]=d.querySelectorAll('button');
-    open.onclick=()=>{st.notes=JSON.parse(JSON.stringify(r.notes));st.chords={...(r.chords||{})};st.feel={...(r.feel||{})};$('#tempo').value=r.tempo||100;$('#feel').value=r.fdef||'swing';
-      st.orig=r.orig;st.shift=0;st.id=r.id;st.sel=null;st.cb=null;st.alt=null;
-      $('#name').value=r.name;$('#orig').value=r.orig;goCursor();msg('');hist=[];redo=[];cur=snap();refresh()};
-    del.onclick=()=>{
-      if(del.dataset.s){lib=lib.filter(x=>x.id!==r.id);if(st.id===r.id)st.id=null;saveLib();refresh()}
-      else{del.dataset.s=1;del.textContent='本当に削除？';setTimeout(()=>{del.dataset.s='';del.textContent='削除'},3000)}};
-    $('#list').appendChild(d);
-  });
+function folderOptions(sel,value){
+  sel.innerHTML='';
+  for(const name of ['',...folders]){
+    const o=document.createElement('option');o.value=name;o.textContent=name||'未分類';sel.appendChild(o);
+  }
+  sel.value=folders.includes(value)?value:'';
 }
-$('#exp').onclick=()=>{$('#bk').value=JSON.stringify(lib);$('#bk').select()};
-$('#imp').onclick=()=>{
-  try{const a=JSON.parse($('#bk').value);
-    if(!Array.isArray(a))throw 0;
-    a.forEach(r=>{if(r&&r.id&&Array.isArray(r.notes)&&!lib.some(x=>x.id===r.id))lib.push(r)});
-    normLib();saveLib();refresh();msg('読み込みました。');
-  }catch(e){msg('読み込めませんでした。書き出したJSONを貼り付けてください。')}
+let editingFolder=null;
+function showFolderForm(name=null){
+  editingFolder=name;$('#folderForm').hidden=false;$('#folderName').value=name||'';
+  $('#folderOK').textContent=name===null?'作成':'変更';$('#folderName').focus();
+}
+$('#newFolder').onclick=()=>showFolderForm();
+$('#folderCancel').onclick=()=>{$('#folderForm').hidden=true;editingFolder=null};
+$('#folderOK').onclick=()=>{
+  const raw=$('#folderName').value.trim(),name=cleanFolder(raw);
+  if(!name){saveStatus('「未分類」以外のフォルダ名を入力してください。');return}
+  if(folders.includes(name)&&name!==editingFolder){saveStatus('同じ名前のフォルダが既にあります。');return}
+  const old=editingFolder,current=$('#savefolder').value;
+  if(old!==null&&old!==name){
+    folders=folders.map(f=>f===old?name:f);lib.forEach(r=>{if(folderOf(r)===old)r.folder=name});openFolders.delete(old);
+  }else if(old===null)folders.push(name);
+  normalizeFolders();openFolders.add(name);
+  $('#folderForm').hidden=true;editingFolder=null;const ok=saveLib();renderList();
+  $('#savefolder').value=old===null||current===old?name:current;
+  if(ok)saveStatus('フォルダを'+(old===null?'作成':'変更')+'しました。');
 };
-
+$('#folderName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#folderOK').click()}});
+function openRecord(r){
+  if(playing)stopPlay();
+  st.notes=JSON.parse(JSON.stringify(r.notes));st.chords={...(r.chords||{})};st.feel={...(r.feel||{})};$('#tempo').value=r.tempo||100;$('#feel').value=r.fdef||'swing';
+  st.orig=r.orig;st.shift=0;st.id=r.id;st.sel=null;st.cb=null;st.alt=null;posSelection=null;
+  $('#name').value=r.name;$('#orig').value=r.orig;$('#savefolder').value=folderOf(r);$('#chin').value='';
+  goCursor();msg('');saveStatus('');hist=[];redo=[];cur=snap();refresh();
+}
+function moveRecord(r,destination){
+  r.folder=cleanFolder(destination);if(st.id===r.id)$('#savefolder').value=r.folder;
+  openFolders.add(r.folder);if(saveLib())saveStatus('保存先を変更しました。');renderList();
+}
+function renderRecord(r,body){
+  const d=document.createElement('div');d.className='lick';
+  d.innerHTML='<span></span><button>開く</button><button>移動</button><button>削除</button>';
+  d.firstChild.textContent=`${r.id===st.id?'● ':''}${r.name}（${KEYS[r.orig]}・♩${r.tempo||100}）`;
+  const [open,move,del]=d.querySelectorAll('button');open.onclick=()=>openRecord(r);
+  const mover=document.createElement('div');mover.className='row foldermove';mover.hidden=true;
+  const select=document.createElement('select');select.setAttribute('aria-label','移動先フォルダ');folderOptions(select,folderOf(r));
+  const ok=document.createElement('button');ok.textContent='移動する';ok.onclick=()=>moveRecord(r,select.value);
+  mover.appendChild(select);mover.appendChild(ok);
+  move.onclick=()=>{mover.hidden=!mover.hidden};
+  del.onclick=()=>{if(del.dataset.s){lib=lib.filter(x=>x.id!==r.id);if(st.id===r.id)st.id=null;saveLib();renderList()}
+    else{del.dataset.s=1;del.textContent='本当に削除？';setTimeout(()=>{del.dataset.s='';del.textContent='削除'},3000)}};
+  body.appendChild(d);body.appendChild(mover);
+}
+function renderList(){
+  normalizeFolders();
+  const savefolder=$('#savefolder');folderOptions(savefolder,savefolder.value);
+  const list=$('#list');list.innerHTML='';
+  const bs=$('#bkst'),hasData=lib.length||folders.length;
+  if(bs)bs.textContent=!hasData?'':(meta.backup?(meta.saved>meta.backup?'⚠ 最後のバックアップ以降に保存した変更があります。':'バックアップ済み（最新）'):'⚠ まだバックアップしていません。「ファイルにバックアップ」を押しておくと安心です。');
+  for(const folder of ['',...folders]){
+    const records=lib.filter(r=>folderOf(r)===folder);
+    if(!folder&&!records.length&&folders.length)continue;
+    const detail=document.createElement('details');detail.className='folder';detail.open=openFolders.has(folder);
+    const summary=document.createElement('summary');summary.textContent=`${folder||'未分類'}（${records.length}）`;detail.appendChild(summary);
+    const body=document.createElement('div');body.className='folderbody';
+    if(!records.length){const empty=document.createElement('div');empty.className='hint';empty.textContent='保存したリックはありません。';body.appendChild(empty)}
+    records.forEach(r=>renderRecord(r,body));
+    if(folder){
+      const row=document.createElement('div');row.className='row foldertools';
+      const rename=document.createElement('button');rename.textContent='名前を変更';rename.onclick=()=>showFolderForm(folder);
+      const remove=document.createElement('button');remove.textContent='フォルダ削除';remove.onclick=()=>{
+        if(!confirm(`「${folder}」を削除しますか？ 中のリックは未分類に移動します。`))return;
+        lib.forEach(r=>{if(folderOf(r)===folder)r.folder=''});folders=folders.filter(f=>f!==folder);openFolders.delete(folder);openFolders.add('');
+        saveLib();renderList();
+      };
+      row.appendChild(rename);row.appendChild(remove);body.appendChild(row);
+    }
+    detail.appendChild(body);list.appendChild(detail);
+    detail.addEventListener('toggle',()=>{if(detail.isConnected){if(detail.open)openFolders.add(folder);else openFolders.delete(folder)}});
+  }
+}
+function backupData(){return JSON.stringify({version:2,folders,licks:lib})}
 function importText(s){
   try{
-    const a=JSON.parse(s);if(!Array.isArray(a))throw 0;let n=0;
+    const payload=JSON.parse(s),a=Array.isArray(payload)?payload:payload?.licks;if(!Array.isArray(a))throw 0;
+    if(!Array.isArray(payload)&&Array.isArray(payload.folders))folders.push(...payload.folders);
+    let n=0;
     a.forEach(r=>{if(r&&r.id&&Array.isArray(r.notes)&&!lib.some(x=>x.id===r.id)){lib.push(r);n++}});
-    normLib();saveLib();refresh();msg(`${n}件を読み込みました。`);
-  }catch(e){msg('読み込めませんでした。書き出したファイルを選んでください。')}
+    normLib();if(saveLib())saveStatus(`${n}件を読み込みました。`);refresh();
+  }catch(e){saveStatus('読み込めませんでした。書き出したJSONを選ぶか貼り付けてください。')}
 }
+$('#exp').onclick=()=>{$('#bk').value=backupData();$('#bk').select()};
+$('#imp').onclick=()=>importText($('#bk').value);
 $('#fexp').onclick=()=>{
-  if(!lib.length){msg('保存したリックがありません。');return}
+  if(!lib.length&&!folders.length){saveStatus('保存したリックがありません。');return}
   const d=new Date(),p=n=>String(n).padStart(2,'0');
-  const blob=new Blob([JSON.stringify(lib)],{type:'application/json'});
+  const blob=new Blob([backupData()],{type:'application/json'});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);a.download=`licks-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.json`;
   document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-  meta.backup=Date.now();saveMeta();refresh();msg('バックアップファイルを保存しました。');
+  meta.backup=Date.now();saveMeta();refresh();saveStatus('バックアップファイルを保存しました。');
 };
 $('#fimp').onclick=()=>$('#ffile').click();
 $('#ffile').onchange=e=>{
