@@ -35,6 +35,12 @@ input,select,textarea{font:inherit;padding:7px 9px;border-radius:8px;border:1px 
 .clef{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
 .stem{stroke:currentColor;stroke-width:1.6}
 .mn{fill:#8a867c;font-size:9px}
+.posnum{fill:#d62237;font:italic 700 15px "Bradley Hand","Chalkboard SE","Comic Sans MS",cursive;text-anchor:middle;pointer-events:none}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .posnum{fill:#ff6676}}
+:root[data-theme="dark"] .posnum{fill:#ff6676}
+.poshit{cursor:pointer;touch-action:manipulation}
+#poschoices{gap:4px}
+#poschoices button{min-width:34px;padding:6px 9px}
 #msg{min-height:20px;font-size:13px;color:var(--acc);margin:4px 0 0}
 #keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
 #keys button{padding:9px 0;font-size:13px;white-space:nowrap}
@@ -69,6 +75,11 @@ textarea{width:100%;height:80px;font-size:12px}
 <div class="card">
   <h2>② 完成譜と移調</h2>
   <div id="cur" style="font-weight:600;margin-bottom:6px"></div>
+  <div class="row"><button id="posToggle" class="on" aria-pressed="true">ポジション表示</button><button id="posEdit" aria-pressed="false">ポジション編集</button></div>
+  <div id="posPanel" hidden>
+    <div id="posLabel" class="hint" aria-live="polite" style="margin-bottom:5px">完成譜の音符をタップ</div>
+    <div class="row" id="poschoices"><button data-pos="auto">自動</button><button data-pos="1">1</button><button data-pos="2">2</button><button data-pos="3">3</button><button data-pos="4">4</button><button data-pos="5">5</button><button data-pos="6">6</button><button data-pos="7">7</button></div>
+  </div>
   <div class="score ov" id="ovw"></div>
   <div class="row"><button data-sh="-12">−1oct</button><button data-sh="-1">−1半音</button><button data-sh="1">＋1半音</button><button data-sh="12">＋1oct</button><button id="reset">元に戻す</button></div>
   <div id="keys"></div>
@@ -105,9 +116,74 @@ const SHARPD=[24,21,25,22,19,23,20],FLATD=[20,23,19,22,18,21,17],KSN=[0,-5,2,-3,
 const TPM=96,MAXT=64*96,W0=180,X0=50,BOT=100,GAP=10,EY0=-10,EH=172,LS='lickTranspose.v1';
 let st={notes:[],chords:{},feel:{},gh:false,orig:0,shift:0,base:24,dot:false,trip:0,alt:null,id:null,vm:0,mode:'',sel:null,cb:null};
 let lib=[],ac=null,drag=null,edrag=null,lastME=null;
+let posVisible=true,posEditing=false,posSelection=null,lastMV=null;
 const se=$('#se'),ce=$('#ce'),ov=[];
 
 const midiOf=n=>12*(Math.floor(n.dn/7)+1)+STEP[n.dn%7]+n.al;
+// 指定された実音とポジション。チューニングB♭=B♭3 (MIDI 58)。
+// 候補の順序はユーザー指定の優先順位。未指定の音は自動表示しない。
+const POSITIONS={
+  79:[2],77:[1],76:[2],75:[3],73:[2],72:[1,3],
+  71:[2],70:[1],69:[2],68:[3,1],67:[2],66:[3],
+  65:[1,4],64:[2],63:[3],62:[1,4],61:[2],60:[3],59:[4],
+  58:[1],57:[2],56:[3],55:[4],54:[5],53:[1,6],
+  52:[2],51:[3],50:[4],49:[5],48:[6],47:[7],
+  46:[1],45:[2],44:[3],43:[4],42:[5],41:[6]
+};
+const manualPos=(n,m)=>{
+  const p=n.pos?.[m];return Number.isInteger(p)&&p>=1&&p<=7?p:null;
+};
+function assignPositions(ev){
+  const notes=[];
+  for(const e of ev){
+    if(e.r)continue;
+    const m=midiOf(e),manual=manualPos(e,m),options=manual!==null?[manual]:(POSITIONS[m]||[]);
+    e._pos=null;e._posManual=manual!==null;
+    // 休符・未指定音は飛ばし、前後で実際に表示する番号を参照する。
+    if(options.length)notes.push({e,options});
+  }
+  if(!notes.length)return;
+  const count=notes.length,key=(prev,p)=>(prev??0)*8+p;
+  const choose=(options,prev,next)=>{
+    const [first,alt]=options;
+    // 替えポジションは前へ厳密に近く、かつ次へ遠くならない場合のみ。
+    return alt!==undefined&&prev!==null&&Math.abs(alt-prev)<Math.abs(first-prev)&&
+      (next===null||Math.abs(alt-next)<=Math.abs(first-next))?alt:first;
+  };
+  // 隣の音にも替え候補がある場合、次の実際の番号を含めて整合する解を後ろから探す。
+  // 複数の整合解では全体の移動距離が短い方を選び、同距離なら第1候補を優先する。
+  const links=Array.from({length:count},()=>new Map());
+  for(let i=count-1;i>=0;i--){
+    const prevs=i?notes[i-1].options:[null],opts=notes[i].options,nexts=i+1<count?notes[i+1].options:[null];
+    for(const prev of prevs)for(const p of opts){
+      let best=null;
+      for(const next of nexts){
+        if(choose(opts,prev,next)!==p)continue;
+        const tail=i+1<count?links[i+1].get(key(p,next)):null;
+        if(i+1<count&&!tail)continue;
+        const cost=next===null?0:Math.abs(p-next)+tail.cost;
+        if(!best||cost<best.cost)best={next,cost};
+      }
+      if(best)links[i].set(key(prev,p),best);
+    }
+  }
+  let prev=null,p,bestCost=Infinity;
+  for(const v of notes[0].options){
+    const choice=links[0].get(key(null,v));
+    if(choice&&choice.cost<bestCost){p=v;bestCost=choice.cost}
+  }
+  // 異常な入力でも、条件を満たさない替えポジションは振らない。
+  if(p===undefined){notes.forEach(n=>n.e._pos=n.options[0]);return}
+  for(let i=0;i<count;i++){
+    notes[i].e._pos=p;
+    const {next}=links[i].get(key(prev,p));prev=p;p=next;
+  }
+}
+function selectedPosition(){
+  if(!posEditing||!posSelection)return null;
+  const {i,source,midi}=posSelection,e=lastMV?.ev[i];
+  return e&&!e.r&&st.notes[i]===source&&midiOf(e)===midi?e:null;
+}
 const TRR={3:2/3,5:4/5,6:2/3};
 const rnd=x=>Math.round(x*1e4)/1e4;
 const len=n=>rnd(n.b*(n.dot?1.5:1)*(n.tr?TRR[n.tr]:1));
@@ -154,6 +230,7 @@ const chordShown=s=>dispC(st.shift?tChord(s,st.shift):s);
 function model(view){
   const src=view?shown():st.notes,K=keyInfo(view?dispKey():st.orig),ev=[];let t=0;
   src.forEach((n,i)=>{ev.push({...n,t0:t,i});t=rnd(t+len(n))});
+  assignPositions(ev);
   let cm=-1,stt={};
   ev.forEach(e=>{
     const m=Math.floor(e.t0/TPM);if(m!==cm){cm=m;stt={}}
@@ -344,6 +421,19 @@ function sysSvg(svg,M,m0,cnt,o){
     h+=s;
   });
   h+=beams;h+=tupletSvg(evs);
+  if(posVisible){
+    // 音符のすぐ上に重ね描き。五線や加線があっても上へ逃がさない。
+    evs.forEach(e=>{
+      if(e.r)return;
+      const y=BOT-(e.dn-18)*5,py=y-10,x=e._x-1;
+      if(!o.entry&&selectedPosition()?.i===e.i)
+        h+=`<circle cx="${e._x}" cy="${y}" r="9" fill="none" stroke="var(--acc)" stroke-width="1.5"/>`;
+      if(e._pos!==null){
+        h+=`<text class="posnum" x="${x}" y="${py}">${e._pos}</text>`;
+        e._lo=Math.min(e._lo,py-15);
+      }
+    });
+  }
   let top,bot=114;
   if(o.entry){
     top=EY0;bot=EY0+EH;
@@ -364,6 +454,11 @@ function sysSvg(svg,M,m0,cnt,o){
       const t=+k;if(!inR(t))return;
       const x=xs[Math.floor(t/TPM)-m0]+M.offAt(t);
       h+=`<text x="${x-5}" y="${chY}" font-size="14" font-weight="700" fill="currentColor">${esc(chordShown(st.chords[k]))}</text>`;
+    });
+  }
+  if(!o.entry&&posEditing){
+    evs.filter(e=>!e.r).forEach(e=>{
+      h+=`<rect class="poshit" data-pos-i="${e.i}" x="${e._x-10.5}" y="${top}" width="21" height="${bot-top}" fill="transparent" role="button" tabindex="0" aria-label="${pname(e.dn,e.al)} ポジション編集"/>`;
     });
   }
   svg.setAttribute('viewBox',`0 ${top} ${o.vbW||end+4} ${bot-top}`);
@@ -389,11 +484,66 @@ function draw(quick){
   $('#mlab').textContent=`小節 ${st.vm+1} / ${ME.NM}`;
   if(quick)return;
   const MV=model(true),nr=MV.NM/2,rows=Array.from({length:nr},(_,i)=>i*2),ovw=$('#ovw');
+  lastMV=MV;
+  if(!selectedPosition())posSelection=null;
   while(ov.length<nr){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');ovw.appendChild(s);ov.push(s)}
   while(ov.length>nr)ov.pop().remove();
   const vbW=Math.max(...rows.map(m=>rowEnd(MV,m,2)))+4;
   ov.forEach((svg,i)=>sysSvg(svg,MV,rows[i],2,{vbW}));
+  updatePosControls();
 }
+
+function updatePosControls(){
+  const selected=selectedPosition();
+  $('#posToggle').classList.toggle('on',posVisible);
+  $('#posToggle').setAttribute('aria-pressed',String(posVisible));
+  $('#posEdit').classList.toggle('on',posEditing);
+  $('#posEdit').setAttribute('aria-pressed',String(posEditing));
+  $('#posEdit').textContent=posEditing?'編集完了':'ポジション編集';
+  $('#posPanel').hidden=!posEditing;
+  $('#posLabel').textContent=selected
+    ?pname(selected.dn,selected.al)+'：'+(selected._pos??'未設定')+(selected._posManual?'（手動）':'（自動）')
+    :'完成譜の音符をタップ';
+  document.querySelectorAll('#poschoices [data-pos]').forEach(b=>{
+    b.disabled=!selected;
+    b.classList.toggle('on',!!selected&&(b.dataset.pos==='auto'?!selected._posManual:selected._posManual&&+b.dataset.pos===selected._pos));
+  });
+}
+function pickPosition(i){
+  const e=lastMV?.ev[i];if(!posEditing||!e||e.r||!st.notes[i])return;
+  posSelection={i,source:st.notes[i],midi:midiOf(e)};
+  draw();
+}
+$('#posToggle').onclick=()=>{
+  posVisible=!posVisible;
+  if(!posVisible){posEditing=false;posSelection=null}
+  draw();
+};
+$('#posEdit').onclick=()=>{
+  posEditing=!posEditing;posSelection=null;
+  if(posEditing)posVisible=true;
+  draw();
+};
+$('#ovw').addEventListener('click',e=>{
+  const b=e.target.closest('[data-pos-i]');if(b)pickPosition(+b.dataset.posI);
+});
+$('#ovw').addEventListener('keydown',e=>{
+  const b=e.target.closest('[data-pos-i]');
+  if(b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pickPosition(+b.dataset.posI)}
+});
+$('#poschoices').onclick=e=>{
+  const b=e.target.closest('[data-pos]'),selected=selectedPosition();if(!b||!selected)return;
+  const n=st.notes[selected.i],m=midiOf(selected);
+  if(b.dataset.pos==='auto'){
+    if(n.pos&&typeof n.pos==='object'){delete n.pos[m];if(!Object.keys(n.pos).length)delete n.pos}
+  }else{
+    const p=+b.dataset.pos;
+    if(!Number.isInteger(p)||p<1||p>7)return;
+    if(!n.pos||typeof n.pos!=='object'||Array.isArray(n.pos))n.pos={};
+    n.pos[m]=p;
+  }
+  refresh();
+};
 
 let hist=[],redo=[],cur=null;
 const snap=()=>JSON.stringify({n:st.notes,c:st.chords,f:st.feel});
