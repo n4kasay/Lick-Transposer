@@ -33,8 +33,8 @@ input,select,textarea{font:inherit;padding:7px 9px;border-radius:8px;border:1px 
 .stem{stroke:currentColor;stroke-width:1.6}
 .mn{fill:#8a867c;font-size:9px}
 #msg{min-height:20px;font-size:13px;color:var(--acc);margin:4px 0 0}
-#keys{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-#keys button{padding:9px 0}
+#keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#keys button{padding:9px 0;font-size:13px;white-space:nowrap}
 .nav{justify-content:center}
 .lick{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
 .lick span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -80,6 +80,8 @@ textarea{width:100%;height:80px;font-size:12px}
   <div class="row"><input id="name" placeholder="リック名（例：II-V 下降）" style="flex:1;min-width:160px">
     <button id="save" class="pri">保存</button><button id="savenew">新規保存</button></div>
   <div id="list"></div>
+  <div class="row" style="margin-top:8px"><button id="fexp">ファイルにバックアップ</button><button id="fimp">ファイルから復元</button><input type="file" id="ffile" accept=".json,application/json" hidden></div>
+  <div class="hint" id="bkst"></div>
   <details style="margin-top:8px"><summary class="hint">バックアップ（書き出し／読み込み）</summary>
     <div class="row" style="margin-top:8px"><button id="exp">書き出し</button><button id="imp">読み込み</button></div>
     <textarea id="bk" placeholder="ここにJSONが出ます／貼り付けて読み込み"></textarea>
@@ -89,7 +91,7 @@ textarea{width:100%;height:80px;font-size:12px}
 
 <script>
 const $=s=>document.querySelector(s);
-const KEYS=['C','D♭','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
+const KEYS=['C△(Am)','D♭△(B♭m)','D△(Bm)','E♭△(Cm)','E△(C♯m)','F△(Dm)','F♯△(D♯m)','G△(Em)','A♭△(Fm)','A△(F♯m)','B♭△(Gm)','B△(G♯m)'];
 const STEP=[0,2,4,5,7,9,11],NAMES='CDEFGAB';
 const SHP=[[0,0],[0,1],[1,0],[1,1],[2,0],[3,0],[3,1],[4,0],[4,1],[5,0],[5,1],[6,0]];
 const FLT=[[0,0],[1,-1],[1,0],[2,-1],[2,0],[3,0],[4,-1],[4,0],[5,-1],[5,0],[6,-1],[6,0]];
@@ -97,8 +99,8 @@ const FLATKEYS=[1,3,5,8,10];
 const SN=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],FN=['C','D♭','D','E♭','E','F','G♭','G','A♭','A','B♭','B'];
 const LET={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
 const SHARPD=[24,21,25,22,19,23,20],FLATD=[20,23,19,22,18,21,17],KSN=[0,-5,2,-3,4,-1,6,1,-4,3,-2,5];
-const TPM=96,MAXT=64*96,W0=180,X0=50,BOT=100,GAP=10,EY0=6,EH=156,LS='lickTranspose.v1';
-let st={notes:[],chords:{},feel:{},gh:false,orig:0,shift:0,base:24,dot:false,trip:false,alt:null,id:null,vm:0,mode:'in',sel:null,cb:null};
+const TPM=96,MAXT=64*96,W0=180,X0=50,BOT=100,GAP=10,EY0=-10,EH=172,LS='lickTranspose.v1';
+let st={notes:[],chords:{},feel:{},gh:false,orig:0,shift:0,base:24,dot:false,trip:false,alt:null,id:null,vm:0,mode:'',sel:null,cb:null};
 let lib=[],ac=null,drag=null,edrag=null,lastME=null;
 const se=$('#se'),ce=$('#ce'),ov=[];
 
@@ -198,7 +200,7 @@ function noteSvg(e,x){
     else{h+=`<line x1="${x+3}" y1="${BOT-36}" x2="${x-3}" y2="${BOT-12}" stroke="currentColor" stroke-width="2"/><circle cx="${x-3}" cy="${BOT-30}" r="2.3" ${c}/>`;
       if(e.b===6)h+=`<circle cx="${x-5}" cy="${BOT-22}" r="2.3" ${c}/>`}
     if(e.dot)h+=`<circle cx="${x+10}" cy="${BOT-22}" r="1.8" fill="currentColor"/>`;
-    if(e.tr)h+=`<text x="${x-3}" y="${BOT-42}" font-size="10" fill="currentColor">3</text>`;
+    
     return h;
   }
   const y=BOT-(e.dn-18)*5,lg=yy=>`<line class="ln" x1="${x-10}" x2="${x+10}" y1="${yy}" y2="${yy}"/>`;
@@ -220,11 +222,49 @@ function noteSvg(e,x){
   }
   if(e.acc!=null)h+=`<text x="${x-21}" y="${y+5}" font-size="16" fill="currentColor">${e.acc>0?'♯':e.acc<0?'♭':'♮'}</text>`;
   if(e.dot)h+=`<circle cx="${x+11}" cy="${y-(e.dn%2===0?3:0)}" r="1.8" fill="currentColor"/>`;
-  if(e.tr&&!bm)h+=`<text x="${tx-3}" y="${ty}" font-size="10" fill="currentColor">3</text>`;
+  
   e._lo=lo;e._hi=hi;
   return h;
 }
 
+const TUPF='font-family="Georgia,serif" font-size="12" font-style="italic" font-weight="700" text-anchor="middle" fill="currentColor"';
+function drawTup(grp){
+  const xs=grp.map(e=>e._x),f=xs[0],l=xs[xs.length-1],mid=(f+l)/2;
+  const nt=grp.filter(e=>!e.r),bg=grp[0]._bg;
+  const beamed=grp.length>1&&grp.every(e=>!e.r&&e._bg&&e._bg===bg);
+  const up=beamed?bg._up:(nt.length?nt.reduce((s,e)=>s+(e.dn<22?1:-1),0)>=0:true);
+  const e0=grp[0];if(e0._lo===undefined){e0._lo=BOT-42;e0._hi=BOT+14}
+  const ext=(y,isUp)=>{if(isUp)e0._lo=Math.min(e0._lo,y-12);else e0._hi=Math.max(e0._hi,y+8)};
+  if(grp.length===1||beamed){
+    let y,x=mid;
+    if(beamed){y=bg._yb(mid)+(up?-8:17);x=mid+bg._off}
+    else if(nt.length){const hy=BOT-(nt[0].dn-18)*5;y=up?hy-38:hy+46}
+    else y=BOT-44;
+    ext(y,up||!beamed&&y<BOT);
+    return `<text x="${x}" y="${y}" ${TUPF}>3</text>`;
+  }
+  const ys=grp.map(e=>e.r?BOT-20:BOT-(e.dn-18)*5),x1=f-9,x2=l+9;
+  const y=up?Math.max(Math.max(...ys)+14,BOT+12):Math.min(Math.min(...ys)-14,BOT-52),t=up?-5:5;
+  if(up)e0._hi=Math.max(e0._hi,y+10);else e0._lo=Math.min(e0._lo,y-12);
+  return `<path d="M${x1} ${y+t}L${x1} ${y}L${mid-8} ${y}M${mid+8} ${y}L${x2} ${y}L${x2} ${y+t}" fill="none" stroke="currentColor" stroke-width="1.2"/><text x="${mid}" y="${y+4}" ${TUPF}>3</text>`;
+}
+function tupletSvg(evs){
+  let h='',run=[];
+  const flush=()=>{
+    if(!run.length)return;
+    const P=Math.max(...run.map(e=>len(e)))*3;
+    let grp=[],s=0;
+    run.forEach(e=>{grp.push(e);s+=len(e);if(s>=P){h+=drawTup(grp);grp=[];s=0}});
+    if(grp.length)h+=drawTup(grp);
+    run=[];
+  };
+  evs.forEach(e=>{
+    if(e.tr&&(!run.length||Math.floor(run[run.length-1].t0/TPM)===Math.floor(e.t0/TPM)))run.push(e);
+    else{flush();if(e.tr)run.push(e)}
+  });
+  flush();
+  return h;
+}
 function sysSvg(svg,M,m0,cnt,o){
   const K=M.K,mw=M.mw,xs=[];let a=X0+K.w;
   for(let i=0;i<cnt;i++){xs.push(a);a+=mw[m0+i]}
@@ -248,7 +288,7 @@ function sysSvg(svg,M,m0,cnt,o){
     let b0=up?1e9:-1e9;
     P.forEach(p=>{const v=p.y+(up?-30:30)-k*(p.x-f.x);b0=up?Math.min(b0,v):Math.max(b0,v)});
     const yb=x=>b0+k*(x-f.x);
-    P.forEach(p=>{p.e._bm={up,ey:yb(p.x)}});
+    P.forEach(p=>{p.e._bm={up,ey:yb(p.x)};p.e._bg=g});g._yb=yb;g._off=off;g._up=up;
     const ln=(x1,x2,d)=>`<line x1="${x1+off}" x2="${x2+off}" y1="${yb(x1)+d}" y2="${yb(x2)+d}" stroke="currentColor" stroke-width="4.6"/>`;
     const d2=up?7.5:-7.5;
     beams+=ln(f.x,l.x,0);
@@ -259,7 +299,7 @@ function sysSvg(svg,M,m0,cnt,o){
       else{const dir=i===P.length-1?-1:1;beams+=ln(P[i].x,P[i].x+dir*9,d2)}
       i=j;
     }
-    if(g.tr){const mx=(f.x+l.x)/2;
+    if(false){const mx=(f.x+l.x)/2;
       beams+=`<text x="${mx+off}" y="${yb(mx)+(up?-7:16)}" font-size="11" font-style="italic" text-anchor="middle" fill="currentColor">3</text>`}
   });
   if(o.entry&&st.mode==='in'&&M.total<MAXT&&inR(M.total)){
@@ -284,7 +324,7 @@ function sysSvg(svg,M,m0,cnt,o){
     }
     h+=s;
   });
-  h+=beams;
+  h+=beams;h+=tupletSvg(evs);
   let top,bot=114;
   if(o.entry){top=EY0;bot=EY0+EH}
   else{
@@ -344,7 +384,7 @@ function refresh(){
   $('#durs').hidden=!st.mode;$('#alts').hidden=!st.mode;$('#editrow').hidden=!ed;$('#inrow').hidden=st.mode!=='in';
   se.style.touchAction=st.mode?'none':'auto';se.style.cursor=st.mode?'crosshair':'default';
   $('#hint').textContent=!st.mode?'「入力」「編集」ボタンで譜面の入力・修正を始められます。もう一度押すと完了状態に戻ります。':ed
-    ?'直したい音をタップして選択。押したまま上下にスライドすると音程が変わります（指の動いた分だけ移動）。音価・付点・3連・♯♭ボタンや▲▼でも変更できます。'
+    ?'直したい音をタップして選択。押したまま上下にスライドすると音程が変わります（指の動いた分だけ移動）。音価・付点・3連・♯♭ボタンや▲▼でも変更できます。音価を短くすると余りが休符になり、長くすると後ろの休符が詰まります。'
     :'譜面を押したまま上下にスライドして音程を合わせ、離すと確定（指の少し上にプレビュー）。譜面の外で離すとキャンセル。8分・16分は拍の頭から最大4つまで自動で連桁になります。';
   const cb=st.cb;
   $('#chlab').textContent=cb==null?'コード：上の拍をタップ':`${Math.floor(cb/TPM)+1}小節 ${(cb%TPM)/24+1}拍目`;
@@ -374,6 +414,36 @@ function applyEdit(fn,m){
   if(st.sel==null||!st.notes[st.sel])return false;
   const c=JSON.parse(JSON.stringify(st.notes));fn(c[st.sel],c);
   if(!fits(c)){msg(m||'小節に収まらないため変更できません。');return false}
+  st.notes=c;msg('');refresh();return true;
+}
+function fillRests(p,R){
+  const tryF=(list,tr)=>{let q=p,r=R;const o=[];
+    while(r>0){const d=list.find(x=>x<=r&&q%x===0);if(!d)return null;
+      o.push({b:tr?d*3/2:d,dot:false,tr,r:true,dn:0,al:0});q+=d;r-=d}
+    return o};
+  return tryF([96,48,24,12,6],false)||tryF([64,32,16,8,4],true);
+}
+function applyDur(fn){
+  const i=st.sel;if(i==null||!st.notes[i])return false;
+  const c=JSON.parse(JSON.stringify(st.notes));
+  const fail=m=>{msg(m);selectI(i,false);return false};
+  let s0=0;for(let k=0;k<i;k++)s0+=len(c[k]);
+  const old=len(c[i]);fn(c[i]);const nl=len(c[i]);
+  if(s0%TPM+nl>TPM)return fail('小節に収まらない長さです。');
+  const oe=s0+old,ne=s0+nl;
+  if(ne<oe){
+    const rs=fillRests(ne,oe-ne);if(!rs)return fail('余りを休符で埋められませんでした。');
+    c.splice(i+1,0,...rs);
+  }else if(ne>oe){
+    let p=oe;const j=i+1;
+    while(p<ne&&j<c.length){
+      if(!c[j].r)return fail('後ろに音があるため長くできません。先に後ろの音を「休符にする」か削除してください。');
+      const L=len(c[j]);
+      if(p+L<=ne){c.splice(j,1);p+=L}
+      else{const rs=fillRests(ne,p+L-ne);if(!rs)return fail('余りを休符で埋められませんでした。');c.splice(j,1,...rs);p=ne}
+    }
+  }
+  if(!fits(c))return fail('小節に収まらないため変更できません。');
   st.notes=c;msg('');refresh();return true;
 }
 function selectI(i,jump){
@@ -439,11 +509,11 @@ $('#modes').onclick=e=>{const b=e.target.closest('[data-md]');if(!b)return;
   st.mode=b.dataset.md===st.mode?'':b.dataset.md;st.sel=null;st.alt=null;if(st.mode==='in')goCursor();msg('');refresh()};
 $('#durs').onclick=e=>{const b=e.target.closest('[data-b]');if(!b)return;
   st.base=+b.dataset.b;
-  if(st.mode==='ed'&&st.sel!=null){if(!applyEdit(n=>{n.b=st.base}))selectI(st.sel,false)}else refresh()};
+  if(st.mode==='ed'&&st.sel!=null){applyDur(n=>{n.b=st.base})}else refresh()};
 $('#alts').onclick=e=>{const b=e.target.closest('[data-al]');if(!b)return;
   st.alt=b.dataset.al==='a'?null:+b.dataset.al;
   if(st.mode==='ed'&&st.sel!=null)applyEdit(n=>{if(!n.r)n.al=st.alt===null?autoAl(n.dn):st.alt});else refresh()};
-const dotTrip=()=>{if(st.mode==='ed'&&st.sel!=null){if(!applyEdit(n=>{n.dot=st.dot;n.tr=st.trip}))selectI(st.sel,false)}else refresh()};
+const dotTrip=()=>{if(st.mode==='ed'&&st.sel!=null){applyDur(n=>{n.dot=st.dot;n.tr=st.trip})}else refresh()};
 $('#dot').onclick=()=>{st.dot=!st.dot;if(st.dot)st.trip=false;dotTrip()};
 $('#trip').onclick=()=>{st.trip=!st.trip;if(st.trip)st.dot=false;dotTrip()};
 $('#gh').onclick=()=>{st.gh=!st.gh;
@@ -545,14 +615,17 @@ $('#play').onclick=()=>{
 };
 
 /* 保存 */
+const LSM='lickTranspose.meta';let meta={};
+function loadMeta(){try{meta=JSON.parse(localStorage.getItem(LSM)||'{}')}catch(e){meta={}}}
+function saveMeta(){try{localStorage.setItem(LSM,JSON.stringify(meta))}catch(e){}}
 function loadLib(){try{lib=JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){lib=[]}}
-function saveLib(){try{localStorage.setItem(LS,JSON.stringify(lib));return true}
+function saveLib(){try{const prev=localStorage.getItem(LS);if(prev)localStorage.setItem(LS+'.bak',prev);localStorage.setItem(LS,JSON.stringify(lib));meta.saved=Date.now();saveMeta();return true}
   catch(e){msg('保存できませんでした（ブラウザの保存設定を確認してください）。');return false}}
 function save(asNew){
   if(!st.notes.length){msg('保存する音がありません。');return}
   const name=$('#name').value.trim()||`リック ${lib.length+1}`;
   const rec={id:(!asNew&&st.id)||'l'+Date.now(),name,orig:st.orig,
-    notes:JSON.parse(JSON.stringify(st.notes)),chords:{...st.chords},feel:{...st.feel}};
+    notes:JSON.parse(JSON.stringify(st.notes)),chords:{...st.chords},feel:{...st.feel},tempo:+$('#tempo').value||100,fdef:$('#feel').value};
   const i=lib.findIndex(x=>x.id===rec.id);
   if(i>=0)lib[i]=rec;else lib.unshift(rec);
   st.id=rec.id;if(saveLib())msg(`「${name}」を保存しました。`);refresh();
@@ -560,12 +633,14 @@ function save(asNew){
 $('#save').onclick=()=>save(false);$('#savenew').onclick=()=>save(true);
 function renderList(){
   $('#list').innerHTML=lib.length?'':'<div class="hint">保存したリックはここに並びます。</div>';
+  const bs=$('#bkst');
+  if(bs)bs.textContent=!lib.length?'':(meta.backup?(meta.saved>meta.backup?'⚠ 最後のバックアップ以降に保存した変更があります。':'バックアップ済み（最新）'):'⚠ まだバックアップしていません。「ファイルにバックアップ」を押しておくと安心です。');
   lib.forEach(r=>{
     const d=document.createElement('div');d.className='lick';
     d.innerHTML=`<span></span><button>開く</button><button>削除</button>`;
-    d.firstChild.textContent=`${r.id===st.id?'● ':''}${r.name}（${KEYS[r.orig]}）`;
+    d.firstChild.textContent=`${r.id===st.id?'● ':''}${r.name}（${KEYS[r.orig]}・♩${r.tempo||100}）`;
     const [open,del]=d.querySelectorAll('button');
-    open.onclick=()=>{st.notes=JSON.parse(JSON.stringify(r.notes));st.chords={...(r.chords||{})};st.feel={...(r.feel||{})};
+    open.onclick=()=>{st.notes=JSON.parse(JSON.stringify(r.notes));st.chords={...(r.chords||{})};st.feel={...(r.feel||{})};$('#tempo').value=r.tempo||100;$('#feel').value=r.fdef||'swing';
       st.orig=r.orig;st.shift=0;st.id=r.id;st.sel=null;st.cb=null;st.alt=null;
       $('#name').value=r.name;$('#orig').value=r.orig;goCursor();msg('');refresh()};
     del.onclick=()=>{
@@ -583,5 +658,28 @@ $('#imp').onclick=()=>{
   }catch(e){msg('読み込めませんでした。書き出したJSONを貼り付けてください。')}
 };
 
-loadLib();refresh();
+function importText(s){
+  try{
+    const a=JSON.parse(s);if(!Array.isArray(a))throw 0;let n=0;
+    a.forEach(r=>{if(r&&r.id&&Array.isArray(r.notes)&&!lib.some(x=>x.id===r.id)){lib.push(r);n++}});
+    saveLib();refresh();msg(`${n}件を読み込みました。`);
+  }catch(e){msg('読み込めませんでした。書き出したファイルを選んでください。')}
+}
+$('#fexp').onclick=()=>{
+  if(!lib.length){msg('保存したリックがありません。');return}
+  const d=new Date(),p=n=>String(n).padStart(2,'0');
+  const blob=new Blob([JSON.stringify(lib)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=`licks-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.json`;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  meta.backup=Date.now();saveMeta();refresh();msg('バックアップファイルを保存しました。');
+};
+$('#fimp').onclick=()=>$('#ffile').click();
+$('#ffile').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();r.onload=()=>importText(String(r.result));r.readAsText(f);e.target.value='';
+};
+loadMeta();loadLib();refresh();
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 </script></main></body></html>
