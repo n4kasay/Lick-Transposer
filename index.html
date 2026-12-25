@@ -17,6 +17,7 @@ h2{font-size:14px;margin:0 0 8px;color:var(--mut);font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
 .row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;align-items:center}
 button{font:inherit;padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
 button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
 button.pri{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 input,select,textarea{font:inherit;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -49,11 +50,11 @@ textarea{width:100%;height:80px;font-size:12px}
     <span class="sep"></span><label>元のキー <select id="orig"></select></label></div>
   <div class="row" id="durs">
     <button data-b="96">全</button><button data-b="48">2分</button><button data-b="24" class="on">4分</button><button data-b="12">8分</button><button data-b="6">16分</button>
-    <span class="sep"></span><button id="dot">付点</button><button id="trip">3連</button><button id="gh">飲み音 ×</button>
+    <span class="sep"></span><button id="dot">付点</button><button data-tp="3">3連</button><button data-tp="5">5連</button><button data-tp="6">6連</button><button id="gh">飲み音 ×</button>
   </div>
   <div class="row" id="alts"><button data-al="a" class="on">調号どおり</button><button data-al="0">♮</button><button data-al="1">♯</button><button data-al="-1">♭</button></div>
-  <div class="row" id="inrow"><button id="rest">休符を追加</button><button id="undo">1つ戻す</button><button id="clr">全消去</button></div>
-  <div class="row" id="editrow" hidden><button id="epv">◁前の音</button><button id="enx">次の音▷</button><button id="eup">▲</button><button id="edn">▼</button><button id="esr">休符にする</button><button id="edl">削除（詰める）</button></div>
+  <div class="row" id="inrow"><button id="rest">休符を追加</button><button id="undo">1つ戻す</button><button class="rd">↷ やり直し</button><button id="clr">全消去</button></div>
+  <div class="row" id="editrow" hidden><button class="ud">↶ 取り消し</button><button class="rd">↷ やり直し</button><span style="flex-basis:100%;height:0"></span><button id="epv">◁前の音</button><button id="enx">次の音▷</button><button id="eup">▲</button><button id="edn">▼</button><button id="esr">休符にする</button><button id="edl">削除（詰める）</button></div>
   <div class="row nav"><button id="pv">◀</button><b id="mlab"></b><button id="nx">▶</button></div>
   <div class="score ent"><svg id="ce"></svg><svg id="se"></svg></div>
   <div class="row" id="chrow"><span class="hint" id="chlab"></span>
@@ -100,14 +101,16 @@ const SN=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],FN=['C
 const LET={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
 const SHARPD=[24,21,25,22,19,23,20],FLATD=[20,23,19,22,18,21,17],KSN=[0,-5,2,-3,4,-1,6,1,-4,3,-2,5];
 const TPM=96,MAXT=64*96,W0=180,X0=50,BOT=100,GAP=10,EY0=-10,EH=172,LS='lickTranspose.v1';
-let st={notes:[],chords:{},feel:{},gh:false,orig:0,shift:0,base:24,dot:false,trip:false,alt:null,id:null,vm:0,mode:'',sel:null,cb:null};
+let st={notes:[],chords:{},feel:{},gh:false,orig:0,shift:0,base:24,dot:false,trip:0,alt:null,id:null,vm:0,mode:'',sel:null,cb:null};
 let lib=[],ac=null,drag=null,edrag=null,lastME=null;
 const se=$('#se'),ce=$('#ce'),ov=[];
 
 const midiOf=n=>12*(Math.floor(n.dn/7)+1)+STEP[n.dn%7]+n.al;
-const len=n=>Math.round(n.b*(n.dot?1.5:1)*(n.tr?2/3:1));
+const TRR={3:2/3,5:4/5,6:2/3};
+const rnd=x=>Math.round(x*1e4)/1e4;
+const len=n=>rnd(n.b*(n.dot?1.5:1)*(n.tr?TRR[n.tr]:1));
 const dispKey=()=>(((st.orig+st.shift)%12)+12)%12;
-const total0=()=>st.notes.reduce((a,x)=>a+len(x),0);
+const total0=()=>st.notes.reduce((a,x)=>rnd(a+len(x)),0);
 const pname=(dn,al)=>NAMES[dn%7]+(al>0?'♯':al<0?'♭':'')+Math.floor(dn/7);
 const msg=t=>{$('#msg').textContent=t||''};
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -145,7 +148,7 @@ const chordShown=s=>dispC(st.shift?tChord(s,st.shift):s);
 /* モデル：臨時記号判定・連桁・幅レイアウト */
 function model(view){
   const src=view?shown():st.notes,K=keyInfo(view?dispKey():st.orig),ev=[];let t=0;
-  src.forEach((n,i)=>{ev.push({...n,t0:t,i});t+=len(n)});
+  src.forEach((n,i)=>{ev.push({...n,t0:t,i});t=rnd(t+len(n))});
   let cm=-1,stt={};
   ev.forEach(e=>{
     const m=Math.floor(e.t0/TPM);if(m!==cm){cm=m;stt={}}
@@ -155,12 +158,29 @@ function model(view){
   });
   const gst=cm===Math.floor(t/TPM)?{...stt}:{};
   const ghostAcc=(dn,al)=>{const cur=(dn in gst)?gst[dn]:(K.map[dn%7]||0);return al===cur?null:al};
+  let trun=[];
+  const tflush=()=>{
+    if(!trun.length)return;
+    const N=trun[0].tr,P=Math.max(...trun.map(e=>len(e)))*N;
+    let g=null,sm=0;
+    trun.forEach(e=>{
+      if(!g)g={N,ev:[]};
+      g.ev.push(e);e._tg=g;sm=rnd(sm+len(e));
+      if(sm>=P-1e-3){g=null;sm=0}
+    });
+    trun=[];
+  };
+  ev.forEach(e=>{
+    if(e.tr&&(!trun.length||(trun[0].tr===e.tr&&Math.floor(trun[trun.length-1].t0/TPM)===Math.floor(e.t0/TPM))))trun.push(e);
+    else{tflush();if(e.tr)trun.push(e)}
+  });
+  tflush();
   const groups=[];let cur=null;
   ev.forEach(e=>{
     const m=Math.floor(e.t0/TPM);
     if(e.r||e.b>12){cur=null;return}
-    if(cur&&cur.m===m&&cur.tr===!!e.tr&&cur.n.length<4&&(!e.tr||Math.floor(e.t0/24)===Math.floor(cur.n[0].t0/24)))cur.n.push(e);
-    else if(e.tr||e.t0%24===0){cur={m,tr:!!e.tr,n:[e]};groups.push(cur)}
+    if(cur&&cur.m===m&&cur.tr===(e.tr||0)&&(e.tr?e._tg===cur.n[0]._tg:cur.n.length<4))cur.n.push(e);
+    else if(e.tr||e.t0%24===0){cur={m,tr:e.tr||0,n:[e]};groups.push(cur)}
     else cur=null;
   });
   const items=ev.slice();
@@ -228,7 +248,7 @@ function noteSvg(e,x){
 }
 
 const TUPF='font-family="Georgia,serif" font-size="12" font-style="italic" font-weight="700" text-anchor="middle" fill="currentColor"';
-function drawTup(grp){
+function drawTup(grp,N){
   const xs=grp.map(e=>e._x),f=xs[0],l=xs[xs.length-1],mid=(f+l)/2;
   const nt=grp.filter(e=>!e.r),bg=grp[0]._bg;
   const beamed=grp.length>1&&grp.every(e=>!e.r&&e._bg&&e._bg===bg);
@@ -241,28 +261,19 @@ function drawTup(grp){
     else if(nt.length){const hy=BOT-(nt[0].dn-18)*5;y=up?hy-38:hy+46}
     else y=BOT-44;
     ext(y,up||!beamed&&y<BOT);
-    return `<text x="${x}" y="${y}" ${TUPF}>3</text>`;
+    return `<text x="${x}" y="${y}" ${TUPF}>${N}</text>`;
   }
   const ys=grp.map(e=>e.r?BOT-20:BOT-(e.dn-18)*5),x1=f-9,x2=l+9;
   const y=up?Math.max(Math.max(...ys)+14,BOT+12):Math.min(Math.min(...ys)-14,BOT-52),t=up?-5:5;
   if(up)e0._hi=Math.max(e0._hi,y+10);else e0._lo=Math.min(e0._lo,y-12);
-  return `<path d="M${x1} ${y+t}L${x1} ${y}L${mid-8} ${y}M${mid+8} ${y}L${x2} ${y}L${x2} ${y+t}" fill="none" stroke="currentColor" stroke-width="1.2"/><text x="${mid}" y="${y+4}" ${TUPF}>3</text>`;
+  return `<path d="M${x1} ${y+t}L${x1} ${y}L${mid-8} ${y}M${mid+8} ${y}L${x2} ${y}L${x2} ${y+t}" fill="none" stroke="currentColor" stroke-width="1.2"/><text x="${mid}" y="${y+4}" ${TUPF}>${N}</text>`;
 }
 function tupletSvg(evs){
-  let h='',run=[];
-  const flush=()=>{
-    if(!run.length)return;
-    const P=Math.max(...run.map(e=>len(e)))*3;
-    let grp=[],s=0;
-    run.forEach(e=>{grp.push(e);s+=len(e);if(s>=P){h+=drawTup(grp);grp=[];s=0}});
-    if(grp.length)h+=drawTup(grp);
-    run=[];
-  };
+  let h='';const seen=new Set();
   evs.forEach(e=>{
-    if(e.tr&&(!run.length||Math.floor(run[run.length-1].t0/TPM)===Math.floor(e.t0/TPM)))run.push(e);
-    else{flush();if(e.tr)run.push(e)}
+    const g=e._tg;if(!g||seen.has(g))return;
+    seen.add(g);h+=drawTup(g.ev,g.N);
   });
-  flush();
   return h;
 }
 function sysSvg(svg,M,m0,cnt,o){
@@ -372,7 +383,27 @@ function draw(quick){
   ov.forEach((svg,i)=>sysSvg(svg,MV,rows[i],2,{vbW}));
 }
 
+let hist=[],redo=[],cur=null;
+const snap=()=>JSON.stringify({n:st.notes,c:st.chords,f:st.feel});
+function trackH(){
+  const s=snap();
+  if(cur===null){cur=s;return}
+  if(s!==cur){hist.push(cur);if(hist.length>80)hist.shift();redo=[];cur=s}
+}
+function restoreH(s){const o=JSON.parse(s);st.notes=o.n;st.chords=o.c;st.feel=o.f;st.sel=null;cur=s;if(st.mode==='in')goCursor()}
+function undoH(){
+  trackH();
+  if(!hist.length){msg('取り消す操作がありません。');return}
+  redo.push(cur);restoreH(hist.pop());msg('操作を取り消しました。');refresh();
+}
+function redoH(){
+  if(!redo.length){msg('やり直す操作がありません。');return}
+  hist.push(cur);restoreH(redo.pop());msg('やり直しました。');refresh();
+}
 function refresh(){
+  trackH();
+  document.querySelectorAll('.ud').forEach(b=>b.disabled=!hist.length);
+  document.querySelectorAll('.rd').forEach(b=>b.disabled=!redo.length);
   draw();
   const k=dispKey(),ed=st.mode==='ed';
   $('#cur').textContent=`完成譜：${KEYS[k]}（${st.shift>0?'＋':st.shift<0?'−':'±'}${Math.abs(st.shift)}半音）`;
@@ -380,7 +411,7 @@ function refresh(){
   document.querySelectorAll('#durs [data-b]').forEach(b=>b.classList.toggle('on',+b.dataset.b===st.base));
   document.querySelectorAll('#alts [data-al]').forEach(b=>b.classList.toggle('on',(b.dataset.al==='a'?null:+b.dataset.al)===st.alt));
   document.querySelectorAll('#modes [data-md]').forEach(b=>b.classList.toggle('on',b.dataset.md===st.mode));
-  $('#dot').classList.toggle('on',st.dot);$('#trip').classList.toggle('on',st.trip);$('#gh').classList.toggle('on',st.gh);
+  $('#dot').classList.toggle('on',st.dot);document.querySelectorAll('[data-tp]').forEach(b=>b.classList.toggle('on',+b.dataset.tp===st.trip));$('#gh').classList.toggle('on',st.gh);
   $('#durs').hidden=!st.mode;$('#alts').hidden=!st.mode;$('#editrow').hidden=!ed;$('#inrow').hidden=st.mode!=='in';
   se.style.touchAction=st.mode?'none':'auto';se.style.cursor=st.mode?'crosshair':'default';
   $('#hint').textContent=!st.mode?'「入力」「編集」ボタンで譜面の入力・修正を始められます。もう一度押すと完了状態に戻ります。':ed
@@ -397,7 +428,7 @@ function add(n){
   const used=total0();
   if(used>=MAXT){msg('上限（64小節）です。');return}
   const L=len(n),rem=TPM-used%TPM;
-  if(L>rem){msg(`この小節の残りは${+(rem/24).toFixed(2)}拍です。短い音価にしてください。`);return}
+  if(L>rem+1e-3){msg(`この小節の残りは${+(rem/24).toFixed(2)}拍です。短い音価にしてください。`);return}
   st.notes.push(n);st.alt=null;st.gh=false;goCursor();msg('');refresh();
 }
 const mk=r=>({b:st.base,dot:st.dot,tr:st.trip,r,dn:0,al:0,gh:!r&&st.gh});
@@ -409,38 +440,48 @@ const entryDn=ev=>{
 const outside=(ev,r)=>ev.clientX<r.left-60||ev.clientX>r.right+60||ev.clientY<r.top-60||ev.clientY>r.bottom+90;
 
 /* 編集 */
-function fits(a){let t=0;for(const n of a){const L=len(n);if(t%TPM+L>TPM)return false;t+=L}return t<=MAXT}
+function fits(a){let t=0;for(const n of a){const L=len(n);if(t%TPM+L>TPM+1e-3)return false;t=rnd(t+L)}return t<=MAXT+1e-3}
 function applyEdit(fn,m){
   if(st.sel==null||!st.notes[st.sel])return false;
   const c=JSON.parse(JSON.stringify(st.notes));fn(c[st.sel],c);
   if(!fits(c)){msg(m||'小節に収まらないため変更できません。');return false}
   st.notes=c;msg('');refresh();return true;
 }
-function fillRests(p,R){
-  const tryF=(list,tr)=>{let q=p,r=R;const o=[];
-    while(r>0){const d=list.find(x=>x<=r&&q%x===0);if(!d)return null;
-      o.push({b:tr?d*3/2:d,dot:false,tr,r:true,dn:0,al:0});q+=d;r-=d}
-    return o};
-  return tryF([96,48,24,12,6],false)||tryF([64,32,16,8,4],true);
+function fillRests(p,R,tn){
+  const al=(q,x)=>{const m=rnd(q%x);return m<1e-3||x-m<1e-3};
+  const BASES=[96,48,24,12,6];
+  const tryF=(list,N)=>{
+    let q=p,r=R;const o=[];
+    while(r>1e-3){
+      const d=list.find(x=>x<=r+1e-3&&al(q,x));if(!d)return null;
+      o.push({b:N?rnd(d/TRR[N]):d,dot:false,tr:N,r:true,dn:0,al:0});q=rnd(q+d);r=rnd(r-d);
+    }
+    return o;
+  };
+  const order=tn?[tn,0,3,5,6]:[0,3,5,6];
+  for(const N of order){
+    const o=tryF(N?BASES.map(b=>rnd(b*TRR[N])):BASES,N);if(o)return o;
+  }
+  return null;
 }
 function applyDur(fn){
   const i=st.sel;if(i==null||!st.notes[i])return false;
   const c=JSON.parse(JSON.stringify(st.notes));
   const fail=m=>{msg(m);selectI(i,false);return false};
-  let s0=0;for(let k=0;k<i;k++)s0+=len(c[k]);
-  const old=len(c[i]);fn(c[i]);const nl=len(c[i]);
-  if(s0%TPM+nl>TPM)return fail('小節に収まらない長さです。');
-  const oe=s0+old,ne=s0+nl;
-  if(ne<oe){
-    const rs=fillRests(ne,oe-ne);if(!rs)return fail('余りを休符で埋められませんでした。');
+  let s0=0;for(let k=0;k<i;k++)s0=rnd(s0+len(c[k]));
+  const otr=c[i].tr||0,old=len(c[i]);fn(c[i]);const nl=len(c[i]);
+  if(s0%TPM+nl>TPM+1e-3)return fail('小節に収まらない長さです。');
+  const oe=rnd(s0+old),ne=rnd(s0+nl);
+  if(ne<oe-1e-3){
+    const rs=fillRests(ne,rnd(oe-ne),otr);if(!rs)return fail('余りを休符で埋められませんでした。');
     c.splice(i+1,0,...rs);
-  }else if(ne>oe){
+  }else if(ne>oe+1e-3){
     let p=oe;const j=i+1;
-    while(p<ne&&j<c.length){
+    while(p<ne-1e-3&&j<c.length){
       if(!c[j].r)return fail('後ろに音があるため長くできません。先に後ろの音を「休符にする」か削除してください。');
       const L=len(c[j]);
-      if(p+L<=ne){c.splice(j,1);p+=L}
-      else{const rs=fillRests(ne,p+L-ne);if(!rs)return fail('余りを休符で埋められませんでした。');c.splice(j,1,...rs);p=ne}
+      if(rnd(p+L)<=ne+1e-3){c.splice(j,1);p=rnd(p+L)}
+      else{const rs=fillRests(ne,rnd(p+L-ne),c[j].tr||0);if(!rs)return fail('余りを休符で埋められませんでした。');c.splice(j,1,...rs);p=ne}
     }
   }
   if(!fits(c))return fail('小節に収まらないため変更できません。');
@@ -449,8 +490,8 @@ function applyDur(fn){
 function selectI(i,jump){
   st.sel=i;const n=st.notes[i];
   if(n){
-    st.base=n.b;st.dot=!!n.dot;st.trip=!!n.tr;st.gh=!!n.gh;st.alt=n.r?null:(n.al===autoAl(n.dn)?null:n.al);
-    if(jump){let t=0;for(let k=0;k<i;k++)t+=len(st.notes[k]);st.vm=Math.floor(t/TPM)}
+    st.base=n.b;st.dot=!!n.dot;st.trip=n.tr||0;st.gh=!!n.gh;st.alt=n.r?null:(n.al===autoAl(n.dn)?null:n.al);
+    if(jump){let t=0;for(let k=0;k<i;k++)t=rnd(t+len(st.notes[k]));st.vm=Math.floor(t/TPM)}
   }
   refresh();
 }
@@ -514,8 +555,10 @@ $('#alts').onclick=e=>{const b=e.target.closest('[data-al]');if(!b)return;
   st.alt=b.dataset.al==='a'?null:+b.dataset.al;
   if(st.mode==='ed'&&st.sel!=null)applyEdit(n=>{if(!n.r)n.al=st.alt===null?autoAl(n.dn):st.alt});else refresh()};
 const dotTrip=()=>{if(st.mode==='ed'&&st.sel!=null){applyDur(n=>{n.dot=st.dot;n.tr=st.trip})}else refresh()};
-$('#dot').onclick=()=>{st.dot=!st.dot;if(st.dot)st.trip=false;dotTrip()};
-$('#trip').onclick=()=>{st.trip=!st.trip;if(st.trip)st.dot=false;dotTrip()};
+$('#dot').onclick=()=>{st.dot=!st.dot;if(st.dot)st.trip=0;dotTrip()};
+document.querySelectorAll('[data-tp]').forEach(b=>b.onclick=()=>{
+  const v=+b.dataset.tp;st.trip=st.trip===v?0:v;if(st.trip)st.dot=false;dotTrip();
+});
 $('#gh').onclick=()=>{st.gh=!st.gh;
   if(st.mode==='ed'&&st.sel!=null){if(!applyEdit(n=>{if(!n.r)n.gh=st.gh}))selectI(st.sel,false)}else refresh()};
 $('#rest').onclick=()=>add(mk(true));
@@ -618,7 +661,8 @@ $('#play').onclick=()=>{
 const LSM='lickTranspose.meta';let meta={};
 function loadMeta(){try{meta=JSON.parse(localStorage.getItem(LSM)||'{}')}catch(e){meta={}}}
 function saveMeta(){try{localStorage.setItem(LSM,JSON.stringify(meta))}catch(e){}}
-function loadLib(){try{lib=JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){lib=[]}}
+function normLib(){lib.forEach(r=>(r.notes||[]).forEach(n=>{if(n.tr===true)n.tr=3}))}
+function loadLib(){try{lib=JSON.parse(localStorage.getItem(LS)||'[]')}catch(e){lib=[]}normLib()}
 function saveLib(){try{const prev=localStorage.getItem(LS);if(prev)localStorage.setItem(LS+'.bak',prev);localStorage.setItem(LS,JSON.stringify(lib));meta.saved=Date.now();saveMeta();return true}
   catch(e){msg('保存できませんでした（ブラウザの保存設定を確認してください）。');return false}}
 function save(asNew){
@@ -642,7 +686,7 @@ function renderList(){
     const [open,del]=d.querySelectorAll('button');
     open.onclick=()=>{st.notes=JSON.parse(JSON.stringify(r.notes));st.chords={...(r.chords||{})};st.feel={...(r.feel||{})};$('#tempo').value=r.tempo||100;$('#feel').value=r.fdef||'swing';
       st.orig=r.orig;st.shift=0;st.id=r.id;st.sel=null;st.cb=null;st.alt=null;
-      $('#name').value=r.name;$('#orig').value=r.orig;goCursor();msg('');refresh()};
+      $('#name').value=r.name;$('#orig').value=r.orig;goCursor();msg('');hist=[];redo=[];cur=snap();refresh()};
     del.onclick=()=>{
       if(del.dataset.s){lib=lib.filter(x=>x.id!==r.id);if(st.id===r.id)st.id=null;saveLib();refresh()}
       else{del.dataset.s=1;del.textContent='本当に削除？';setTimeout(()=>{del.dataset.s='';del.textContent='削除'},3000)}};
@@ -654,7 +698,7 @@ $('#imp').onclick=()=>{
   try{const a=JSON.parse($('#bk').value);
     if(!Array.isArray(a))throw 0;
     a.forEach(r=>{if(r&&r.id&&Array.isArray(r.notes)&&!lib.some(x=>x.id===r.id))lib.push(r)});
-    saveLib();refresh();msg('読み込みました。');
+    normLib();saveLib();refresh();msg('読み込みました。');
   }catch(e){msg('読み込めませんでした。書き出したJSONを貼り付けてください。')}
 };
 
@@ -662,7 +706,7 @@ function importText(s){
   try{
     const a=JSON.parse(s);if(!Array.isArray(a))throw 0;let n=0;
     a.forEach(r=>{if(r&&r.id&&Array.isArray(r.notes)&&!lib.some(x=>x.id===r.id)){lib.push(r);n++}});
-    saveLib();refresh();msg(`${n}件を読み込みました。`);
+    normLib();saveLib();refresh();msg(`${n}件を読み込みました。`);
   }catch(e){msg('読み込めませんでした。書き出したファイルを選んでください。')}
 }
 $('#fexp').onclick=()=>{
@@ -680,6 +724,13 @@ $('#ffile').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   const r=new FileReader();r.onload=()=>importText(String(r.result));r.readAsText(f);e.target.value='';
 };
+document.querySelectorAll('.ud').forEach(b=>b.onclick=undoH);
+document.querySelectorAll('.rd').forEach(b=>b.onclick=redoH);
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){
+    e.preventDefault();if(e.shiftKey)redoH();else undoH();
+  }
+});
 loadMeta();loadLib();refresh();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 </script></main></body></html>
